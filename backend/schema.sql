@@ -636,9 +636,9 @@ END $$;
 -- =========================
 INSERT INTO plans (code, name, price_cents, currency, connection_limit, features_json)
 VALUES
- ('free','Free',0,'BRL',1,'{"reports":"basic","alerts":true}'::jsonb),
- ('basic','Basic',2990,'BRL',3,'{"reports":"simple","alerts":true}'::jsonb),
- ('pro','Pro',7990,'BRL',10,'{"reports":"advanced","alerts":true,"ai":"enabled"}'::jsonb),
- ('consultant','Consultant',29990,'BRL',NULL,'{"white_label":true,"client_area":true}'::jsonb),
- ('enterprise','Enterprise',49990,'BRL',NULL,'{"api_access":true,"white_label":true}'::jsonb)
+ ('free','Gratuito',0,'BRL',1,'{"features":["1 conexão bancária","Dashboard básico","Cotações de mercado"]}'::jsonb),
+ ('basic','Básico',2990,'BRL',3,'{"features":["3 conexões bancárias","Relatórios mensais","Câmbio e Crédito","Suporte por email"]}'::jsonb),
+ ('pro','Profissional',7990,'BRL',10,'{"features":["10 conexões bancárias","IA Financeira","Relatórios ilimitados","Suporte prioritário","Alertas personalizados"]}'::jsonb),
+ ('consultant','Consultant',29990,'BRL',NULL,'{"features":["Conexões ilimitadas","White label","Área do cliente"]}'::jsonb),
+ ('enterprise','Enterprise',49990,'BRL',NULL,'{"features":["API access","White label","Suporte dedicado"]}'::jsonb)
 ON CONFLICT (code) DO NOTHING;
