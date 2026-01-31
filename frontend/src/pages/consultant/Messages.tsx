@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { MessageSquare, Send, Search, UserPlus, Calendar, Plus } from "lucide-react";
+import { MessageSquare, Send, Search, UserPlus, Calendar, Plus, MoreVertical, Trash2, History } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import ChartCard from "@/components/dashboard/ChartCard";
@@ -17,6 +17,22 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
   Select,
   SelectContent,
   SelectItem,
@@ -25,6 +41,7 @@ import {
 } from "@/components/ui/select";
 import { consultantApi } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
+import { useWebSocket } from "@/contexts/WebSocketContext";
 import { Skeleton } from "@/components/ui/skeleton";
 import { formatDistanceToNow, format } from "date-fns";
 import { ptBR } from "date-fns/locale";
@@ -66,6 +83,8 @@ const Messages = () => {
   const [searchQuery, setSearchQuery] = useState("");
   const [isCreateDialogOpen, setIsCreateDialogOpen] = useState(false);
   const [selectedClientId, setSelectedClientId] = useState<string>("");
+  const [clearHistoryDialogOpen, setClearHistoryDialogOpen] = useState(false);
+  const [deleteChatDialogOpen, setDeleteChatDialogOpen] = useState(false);
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -89,6 +108,24 @@ const Messages = () => {
 
   const conversations = conversationsData?.conversations || [];
   const clients = clientsData?.clients || [];
+
+  // Real-time: subscribe to new messages and conversation updates
+  useWebSocket((message) => {
+    if (message.type === 'new_message') {
+      queryClient.invalidateQueries({ queryKey: ['consultant', 'conversations'] });
+      if (message.conversationId === selectedConversation) {
+        queryClient.invalidateQueries({ queryKey: ['consultant', 'conversation', selectedConversation] });
+      }
+    } else if (message.type === 'conversation_cleared' && message.conversationId === selectedConversation) {
+      queryClient.invalidateQueries({ queryKey: ['consultant', 'conversation', selectedConversation] });
+      queryClient.invalidateQueries({ queryKey: ['consultant', 'conversations'] });
+    } else if (message.type === 'conversation_deleted') {
+      queryClient.invalidateQueries({ queryKey: ['consultant', 'conversations'] });
+      if (message.conversationId === selectedConversation) {
+        setSelectedConversation(null);
+      }
+    }
+  });
 
   // Filter conversations by search query
   const filteredConversations = conversations.filter((conv) =>
@@ -157,6 +194,32 @@ const Messages = () => {
         description: err?.error || "Erro ao enviar mensagem",
         variant: "destructive",
       });
+    },
+  });
+
+  const clearHistoryMutation = useMutation({
+    mutationFn: (conversationId: string) => consultantApi.clearHistory(conversationId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['consultant', 'conversation', selectedConversation] });
+      queryClient.invalidateQueries({ queryKey: ['consultant', 'conversations'] });
+      setClearHistoryDialogOpen(false);
+      toast({ title: "Histórico limpo", description: "Todas as mensagens foram removidas.", variant: "success" });
+    },
+    onError: (err: any) => {
+      toast({ title: "Erro", description: err?.error || "Erro ao limpar histórico", variant: "destructive" });
+    },
+  });
+
+  const deleteConversationMutation = useMutation({
+    mutationFn: (conversationId: string) => consultantApi.deleteConversation(conversationId),
+    onSuccess: () => {
+      setSelectedConversation(null);
+      queryClient.invalidateQueries({ queryKey: ['consultant', 'conversations'] });
+      setDeleteChatDialogOpen(false);
+      toast({ title: "Conversa excluída", description: "A conversa foi removida.", variant: "success" });
+    },
+    onError: (err: any) => {
+      toast({ title: "Erro", description: err?.error || "Erro ao excluir conversa", variant: "destructive" });
     },
   });
 
@@ -338,6 +401,26 @@ const Messages = () => {
                       </div>
                       <div className="text-xs text-muted-foreground">Cliente</div>
                     </div>
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button variant="ghost" size="icon" className="h-8 w-8">
+                          <MoreVertical className="h-4 w-4" />
+                        </Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem onClick={() => setClearHistoryDialogOpen(true)}>
+                          <History className="h-4 w-4 mr-2" />
+                          Limpar histórico
+                        </DropdownMenuItem>
+                        <DropdownMenuItem
+                          onClick={() => setDeleteChatDialogOpen(true)}
+                          className="text-destructive focus:text-destructive"
+                        >
+                          <Trash2 className="h-4 w-4 mr-2" />
+                          Excluir conversa
+                        </DropdownMenuItem>
+                      </DropdownMenuContent>
+                    </DropdownMenu>
                   </div>
                 </div>
 
@@ -482,6 +565,48 @@ const Messages = () => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <AlertDialog open={clearHistoryDialogOpen} onOpenChange={setClearHistoryDialogOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Limpar histórico?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Todas as mensagens desta conversa serão removidas. Esta ação não pode ser desfeita.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={clearHistoryMutation.isPending}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => selectedConversation && clearHistoryMutation.mutate(selectedConversation)}
+              disabled={clearHistoryMutation.isPending}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {clearHistoryMutation.isPending ? "Limpando..." : "Limpar"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <AlertDialog open={deleteChatDialogOpen} onOpenChange={setDeleteChatDialogOpen}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Excluir conversa?</AlertDialogTitle>
+            <AlertDialogDescription>
+              A conversa inteira será excluída permanentemente. Esta ação não pode ser desfeita.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleteConversationMutation.isPending}>Cancelar</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => selectedConversation && deleteConversationMutation.mutate(selectedConversation)}
+              disabled={deleteConversationMutation.isPending}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {deleteConversationMutation.isPending ? "Excluindo..." : "Excluir"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 };
